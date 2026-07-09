@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Aksina Lepp Fepp</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700;800;900&family=Inter:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap');
+  :root{
+    --bg:#0B1420; --panel:#121D2C; --panel2:#182636; --border:#223144;
+    --ink:#E9EDF2; --muted:#8592A3;
+    --orange:#E8431A; --orange2:#F97316;
+    --cyan:#22D3EE; --green:#10B981; --red:#EF4444; --gold:#FBBF24;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  body{margin:0;font-family:'Inter',sans-serif;background:#000;color:var(--ink);display:flex;justify-content:center;}
+  .app{width:100%;max-width:460px;min-height:100vh;background:var(--bg);display:flex;flex-direction:column;}
+
+  /* ===== SPLASH / LOGIN ===== */
+  .splash{min-height:100vh;background:radial-gradient(ellipse at 50% 0%,#1a2b3f,var(--bg) 60%);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:40px 26px;text-align:center;}
+  .splash-mark{width:64px;height:64px;border-radius:16px;background:linear-gradient(135deg,var(--orange),var(--orange2));display:flex;align-items:center;justify-content:center;font-family:'Playfair Display',serif;font-weight:900;font-size:26px;color:#fff;box-shadow:0 14px 32px rgba(232,67,26,.35);margin-bottom:18px;}
+  .splash-title{font-family:'Playfair Display',serif;font-weight:900;font-size:30px;letter-spacing:-.01em;}
+  .splash-sub{font-family:'IBM Plex Mono',monospace;font-size:10.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--cyan);margin-top:6px;}
+  .splash-tag{font-size:12.5px;color:var(--muted);max-width:280px;line-height:1.7;margin-top:14px;}
+  .status-strip{display:flex;align-items:center;gap:7px;margin-top:28px;background:rgba(16,185,129,.08);border:1px solid rgba(16,185,129,.25);padding:7px 14px;border-radius:20px;}
+  .status-dot{width:7px;height:7px;border-radius:50%;background:var(--green);animation:pulse 1.6s ease-in-out infinite;}
+  @keyframes pulse{0%,100%{opacity:1;}50%{opacity:.35;}}
+  .status-strip span{font-size:10.5px;font-weight:700;color:var(--green);}
+
+  .login-form{width:100%;max-width:320px;margin-top:34px;text-align:left;}
+  .field{margin-bottom:14px;}
+  .field label{display:block;font-size:11px;font-weight:700;color:var(--muted);margin-bottom:6px;text-transform:uppercase;letter-spacing:.05em;}
+  .field input{width:100%;padding:13px 14px;border:1.5px solid var(--border);border-radius:11px;font-size:14px;font-family:inherit;background:var(--panel);color:var(--ink);}
+  .field input:focus{outline:none;border-color:var(--orange);}
+  .btn-primary{width:100%;background:linear-gradient(135deg,var(--orange),var(--orange2));border:none;color:#fff;padding:14px;border-radius:12px;font-weight:800;font-size:14px;cursor:pointer;box-shadow:0 10px 24px rgba(232,67,26,.3);}
+  .btn-primary:disabled{opacity:.5;cursor:not-allowed;}
+  #authErr{font-size:11.5px;color:var(--red);margin:-6px 0 10px;min-height:14px;}
+
+  /* ===== HEADER ===== */
+  .hdr{background:var(--panel);border-bottom:1px solid var(--border);padding:16px 18px 12px;}
+  .hdr-row{display:flex;justify-content:space-between;align-items:center;}
+  .hdr-logo{display:flex;align-items:center;gap:9px;}
+  .hdr-mark{width:30px;height:30px;border-radius:9px;background:linear-gradient(135deg,var(--orange),var(--orange2));display:flex;align-items:center;justify-content:center;font-family:'Playfair Display',serif;font-weight:900;font-size:13px;color:#fff;}
+  .hdr-title{font-family:'Playfair Display',serif;font-weight:800;font-size:15px;}
+  .hdr-sub{font-family:'IBM Plex Mono',monospace;font-size:9px;color:var(--cyan);letter-spacing:.1em;text-transform:uppercase;}
+  .hdr-status{display:flex;align-items:center;gap:5px;font-size:9.5px;color:var(--green);font-weight:700;}
+  .hdr-logout{background:none;border:none;color:var(--muted);font-size:11px;cursor:pointer;margin-top:8px;}
+
+  .main{flex:1;overflow-y:auto;padding:16px 16px 90px;}
+
+  /* ===== NAV ===== */
+  .bnav{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:100%;max-width:460px;background:var(--panel);border-top:1px solid var(--border);display:flex;padding:7px 0 9px;overflow-x:auto;}
+  .bi{flex:1;min-width:58px;text-align:center;padding:5px 2px;font-size:9px;color:var(--muted);cursor:pointer;font-weight:700;}
+  .bi .bic{font-size:17px;display:block;margin-bottom:2px;}
+  .bi.on{color:var(--orange);}
+
+  /* ===== COMMON ===== */
+  .sec-lbl{font-family:'IBM Plex Mono',monospace;font-size:10px;font-weight:700;color:var(--cyan);text-transform:uppercase;letter-spacing:.08em;margin:4px 0 10px;}
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:13px;padding:13px 15px;margin-bottom:9px;}
+  .card.clickable{cursor:pointer;}
+  .card-row{display:flex;justify-content:space-between;align-items:center;}
+  .card-title{font-size:13px;font-weight:700;}
+  .card-sub{font-size:10.5px;color:var(--muted);margin-top:2px;}
+  .badge{font-size:9.5px;font-weight:800;padding:3px 9px;border-radius:8px;}
+  .badge.ok{background:rgba(16,185,129,.15);color:var(--green);}
+  .badge.warn{background:rgba(251,191,36,.15);color:var(--gold);}
+  .badge.off{background:rgba(239,68,68,.15);color:var(--red);}
+
+  .kpi-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:6px;}
+  .kpi{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:15px;}
+  .kpi .kv{font-family:'Playfair Display',serif;font-size:23px;font-weight:800;color:var(--cyan);}
+  .kpi .kl{font-size:10px;color:var(--muted);margin-top:3px;}
+  .kpi.warn .kv{color:var(--gold);}
+
+  .search-bar{width:100%;padding:11px 13px;border:1.5px solid var(--border);border-radius:11px;font-size:12.5px;font-family:inherit;background:var(--panel);color:var(--ink);margin-bottom:12px;}
+  .search-bar::placeholder{color:var(--muted);}
+
+  .btn-small{background:var(--panel2);border:1px solid var(--border);color:var(--ink);border-radius:8px;padding:6px 12px;font-size:11px;font-weight:700;cursor:pointer;}
+  .btn-small.danger{border-color:rgba(239,68,68,.4);color:var(--red);}
+  .btn-small.ok{border-color:rgba(16,185,129,.4);color:var(--green);}
+
+  .empty{text-align:center;padding:40px 16px;color:var(--muted);font-size:12.5px;}
+
+  /* modal */
+  .sheet-overlay{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:200;display:flex;align-items:flex-end;justify-content:center;}
+  .sheet{background:var(--panel);border-radius:18px 18px 0 0;padding:20px;width:100%;max-width:460px;max-height:85vh;overflow-y:auto;}
+  .sheet-handle{width:36px;height:4px;background:var(--border);border-radius:2px;margin:0 auto 16px;}
+  .detail-row{display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid var(--border);font-size:12px;}
+  .detail-row span:first-child{color:var(--muted);}
+  .detail-row span:last-child{font-weight:700;}
+</style>
+</head>
+<body>
+<div class="app">
+  <div id="hdr"></div>
+  <div id="main"></div>
+  <div id="bnav" class="bnav" style="display:none;"></div>
+</div>
+
+<script>
+const SUPABASE_URL = 'https://yoqxqdrffihtampxrmqc.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_oiaGH8-CzwO6WCAc7gP4zA_YXW0qs_G';
+const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+let currentUserId = null;
+let currentUserEmail = null;
+let app = { tab:'dashboard' };
+
+function esc(s){ const d=document.createElement('div'); d.textContent=s||''; return d.innerHTML; }
+function money(n){ return Number(n||0).toLocaleString('fr-FR'); }
+function uid(){ return Math.random().toString(36).slice(2,9); }
+
+/* ================= BOOT ================= */
+async function boot(){
+  const { data } = await sb.auth.getSession();
+  if(data && data.session){
+    currentUserId = data.session.user.id;
+    currentUserEmail = data.session.user.email;
+    const isAdmin = await checkAdmin();
+    if(isAdmin){ renderApp(); return; }
+    renderAccessDenied();
+    return;
+  }
+  renderLogin();
+}
+
+async function checkAdmin(){
+  const { data, error } = await sb.from('app_admins').select('user_id').eq('user_id', currentUserId).maybeSingle();
+  if(error) return false;
+  return !!data;
+}
+
+/* ================= LOGIN ================= */
+function renderLogin(){
+  document.getElementById('hdr').innerHTML = '';
+  document.getElementById('bnav').style.display = 'none';
+  const m = document.getElementById('main');
+  m.style.padding = '0';
+  m.innerHTML = `
+    <div class="splash">
+      <div class="splash-mark">LF</div>
+      <div class="splash-title">Aksina Lepp Fepp</div>
+      <div class="splash-sub">Tout · Partout</div>
+      <div class="splash-tag">Centre de pilotage du Groupe Aksina. Réservé aux équipes internes autorisées.</div>
+      <div class="login-form">
+        <div class="field"><label>Email</label><input id="loginEmail" type="email" placeholder="vous@aksina.sn"></div>
+        <div class="field"><label>Mot de passe</label><input id="loginPassword" type="password"></div>
+        <div id="authErr"></div>
+        <button class="btn-primary" id="loginBtn">Se connecter</button>
+      </div>
+    </div>`;
+  document.getElementById('loginBtn').addEventListener('click', async () => {
+    const email = document.getElementById('loginEmail').value.trim();
+    const password = document.getElementById('loginPassword').value;
+    const err = document.getElementById('authErr');
+    if(!email || !password){ err.textContent = 'Email et mot de passe requis.'; return; }
+    err.style.color = 'var(--muted)'; err.textContent = 'Connexion…';
+    const { data, error } = await sb.auth.signInWithPassword({ email, password });
+    if(error){ err.style.color = 'var(--red)'; err.textContent = 'Identifiants incorrects.'; return; }
+    currentUserId = data.session.user.id;
+    currentUserEmail = data.session.user.email;
+    const isAdmin = await checkAdmin();
+    if(!isAdmin){ renderAccessDenied(); return; }
+    renderApp();
+  });
+}
+
+function renderAccessDenied(){
+  document.getElementById('hdr').innerHTML = '';
+  document.getElementById('bnav').style.display = 'none';
+  const m = document.getElementById('main');
+  m.style.padding = '0';
+  m.innerHTML = `
+    <div class="splash">
+      <div class="splash-mark" style="background:linear-gradient(135deg,var(--red),#B91C1C);">🔒</div>
+      <div class="splash-title" style="font-size:22px;">Accès refusé</div>
+      <div class="splash-tag">Ce compte (${esc(currentUserEmail)}) n'est pas autorisé à administrer le Groupe Aksina.</div>
+      <button class="btn-primary" id="deniedLogout" style="max-width:280px;margin-top:24px;background:var(--panel2);">Se déconnecter</button>
+    </div>`;
+  document.getElementById('deniedLogout').addEventListener('click', async () => { await sb.auth.signOut(); location.reload(); });
+}
+
+/* ================= HEADER / NAV ================= */
+function renderHeader(){
+  document.getElementById('main').style.padding = '16px 16px 90px';
+  const h = document.getElementById('hdr');
+  h.className = 'hdr';
+  h.innerHTML = `
+    <div class="hdr-row">
+      <div class="hdr-logo">
+        <div class="hdr-mark">LF</div>
+        <div><div class="hdr-title">Lepp Fepp</div><div class="hdr-sub">Aksina Group</div></div>
+      </div>
+      <div style="text-align:right;">
+        <div class="hdr-status"><span class="status-dot" style="width:6px;height:6px;"></span>Système opérationnel</div>
+        <button class="hdr-logout" id="navLogout">${esc(currentUserEmail)} · déconnexion</button>
+      </div>
+    </div>`;
+  document.getElementById('navLogout').addEventListener('click', async () => { await sb.auth.signOut(); location.reload(); });
+}
+
+function renderNav(){
+  const n = document.getElementById('bnav');
+  n.style.display = 'flex';
+  const items = [
+    ['dashboard','📊','Dashboard'], ['vendeurs','🏪','Vendeurs'], ['clients','🧑','Clients'],
+    ['livreurs','🛵','Livreurs'], ['commandes','📦','Commandes'], ['assistance','💬','Assistance']
+  ];
+  n.innerHTML = items.map(([id,icon,label]) => `<div class="bi ${app.tab===id?'on':''}" data-tab="${id}"><span class="bic">${icon}</span>${label}</div>`).join('');
+  n.querySelectorAll('.bi').forEach(el => el.addEventListener('click', () => { app.tab = el.getAttribute('data-tab'); renderApp(); }));
+}
+
+function renderApp(){
+  renderHeader(); renderNav();
+  if(app.tab==='dashboard') renderDashboard();
+  else if(app.tab==='vendeurs') renderVendeursTab();
+  else if(app.tab==='clients') renderClientsTab();
+  else if(app.tab==='livreurs') renderLivreursTab();
+  else if(app.tab==='commandes') renderCommandesTab();
+  else if(app.tab==='assistance') renderAssistanceTab();
+}
+
+/* ================= DASHBOARD ================= */
+async function renderDashboard(){
+  const m = document.getElementById('main');
+  m.innerHTML = `<div class="empty">Chargement…</div>`;
+
+  const [profiles, orders, sol, support, livraisons] = await Promise.all([
+    sb.from('app_profiles').select('role'),
+    sb.from('app_orders').select('prix'),
+    sb.from('app_solicitations').select('status'),
+    sb.from('app_support').select('status'),
+    sb.from('app_livraisons').select('status'),
+  ]);
+
+  const roles = (profiles.data||[]).map(p=>p.role);
+  const nbVendeurs = roles.filter(r=>r==='vendeur').length;
+  const nbClients = roles.filter(r=>r==='client').length;
+  const nbLivreurs = roles.filter(r=>r==='livreur').length;
+  const ca = (orders.data||[]).reduce((s,o)=>s+Number(o.prix||0),0);
+  const demandesEnAttente = (sol.data||[]).filter(s=>s.status==='en_attente').length;
+  const ticketsOuverts = (support.data||[]).filter(s=>(s.status||'ouvert')==='ouvert').length;
+  const livraisonsEnCours = (livraisons.data||[]).filter(l=>l.status!=='livree').length;
+
+  m.innerHTML = `
+    <div class="sec-lbl">Vue d'ensemble — Aksina One</div>
+    <div class="kpi-grid">
+      <div class="kpi"><div class="kv">${nbVendeurs}</div><div class="kl">Vendeurs</div></div>
+      <div class="kpi"><div class="kv">${nbClients}</div><div class="kl">Clients</div></div>
+      <div class="kpi"><div class="kv">${nbLivreurs}</div><div class="kl">Livreurs</div></div>
+      <div class="kpi"><div class="kv">${money(ca)} F</div><div class="kl">Chiffre d'affaires total</div></div>
+    </div>
+    <div class="sec-lbl" style="margin-top:16px;">Alertes</div>
+    <div class="kpi-grid">
+      <div class="kpi ${demandesEnAttente>0?'warn':''}"><div class="kv">${demandesEnAttente}</div><div class="kl">Demandes non résolues</div></div>
+      <div class="kpi ${ticketsOuverts>0?'warn':''}"><div class="kv">${ticketsOuverts}</div><div class="kl">Tickets assistance ouverts</div></div>
+      <div class="kpi"><div class="kv">${livraisonsEnCours}</div><div class="kl">Livraisons en cours</div></div>
+      <div class="kpi"><div class="kv">${(orders.data||[]).length}</div><div class="kl">Commandes totales</div></div>
+    </div>`;
+}
+
+/* ================= VENDEURS ================= */
+async function renderVendeursTab(){
+  const m = document.getElementById('main');
+  m.innerHTML = `<div class="empty">Chargement…</div>`;
+  const { data: vendeurs } = await sb.from('app_profiles').select('*').eq('role','vendeur');
+  const { data: catalogue } = await sb.from('app_catalogue').select('vendeur_user_id, prix');
+  const { data: orders } = await sb.from('app_orders').select('vendeur_user_id, prix');
+
+  let html = `<input class="search-bar" id="vSearch" placeholder="Rechercher un vendeur...">`;
+  if(!vendeurs || !vendeurs.length){ html += `<div class="empty">Aucun vendeur pour l'instant.</div>`; }
+  else {
+    vendeurs.forEach(v => {
+      const nbProduits = (catalogue||[]).filter(c=>c.vendeur_user_id===v.user_id).length;
+      const ca = (orders||[]).filter(o=>o.vendeur_user_id===v.user_id).reduce((s,o)=>s+Number(o.prix||0),0);
+      html += `
+        <div class="card clickable vendeur-card" data-id="${v.user_id}" data-search="${esc(v.nom.toLowerCase())}">
+          <div class="card-row">
+            <div><div class="card-title">${esc(v.nom)}</div><div class="card-sub">📍 ${esc(v.zone)} · ${nbProduits} produits · ${money(ca)} F</div></div>
+            <span class="badge ${v.suspendu?'off':'ok'}">${v.suspendu?'Suspendu':'Actif'}</span>
+          </div>
+        </div>`;
+    });
+  }
+  m.innerHTML = html;
+
+  document.getElementById('vSearch').addEventListener('input', (e) => {
+    const q = e.target.value.trim().toLowerCase();
+    m.querySelectorAll('.vendeur-card').forEach(c => { c.style.display = c.getAttribute('data-search').includes(q) ? '' : 'none'; });
+  });
+  m.querySelectorAll('.vendeur-card').forEach(card => {
+    card.addEventListener('click', () => {
+      const v = vendeurs.find(x => x.user_id === card.getAttribute('data-id'));
+      if(v) renderAccountSheet(v, 'vendeur');
+    });
+  });
+}
+
+/* ================= CLIENTS ================= */
+async function renderClientsTab(){
+  const m = document.getElementById('main');
+  m.innerHTML = `<div class="empty">Chargement…</div>`;
+  const { data: clients } = await sb.from('app_profiles').select('*').eq('role','client');
+  const { data: orders } = await sb.from('app_orders').select('client_user_id, prix');
+
+  let html = `<input class="search-bar" id="cSearch" placeholder="Rechercher un client...">`;
+  if(!clients || !clients.length){ html += `<div class="empty">Aucun client pour l'instant.</div>`; }
+  else {
+    clients.forEach(c => {
+      const mine = (orders||[]).filter(o=>o.client_user_id===c.user_id);
+      const total = mine.reduce((s,o)=>s+Number(o.prix||0),0);
+      html += `
+        <div class="card clickable client-card" data-id="${c.user_id}" data-search="${esc(c.nom.toLowerCase())}">
+          <div class="card-row">
+            <div><div class="card-title">${esc(c.nom)}</div><div class="card-sub">📍 ${esc(c.zone)} · ${mine.length} achats · ${money(total)} F</div></div>
+          </div>
+        </div>`;
+    });
+  }
+  m.innerHTML = html;
+
+  document.getElementById('cSearch').addEventListener('input', (e) => {
+    const q = e.target.value.trim().toLowerCase();
+    m.querySelectorAll('.client-card').forEach(c => { c.style.display = c.getAttribute('data-search').includes(q) ? '' : 'none'; });
+  });
+  m.querySelectorAll('.client-card').forEach(card => {
+    card.addEventListener('click', () => {
+      const c = clients.find(x => x.user_id === card.getAttribute('data-id'));
+      if(c) renderAccountSheet(c, 'client');
+    });
+  });
+}
+
+/* ================= LIVREURS ================= */
+async function renderLivreursTab(){
+  const m = document.getElementById('main');
+  m.innerHTML = `<div class="empty">Chargement…</div>`;
+  const { data: livreurs } = await sb.from('app_profiles').select('*').eq('role','livreur');
+  const { data: livraisons } = await sb.from('app_livraisons').select('livreur_user_id, status');
+
+  let html = `<input class="search-bar" id="lSearch" placeholder="Rechercher un livreur...">`;
+  if(!livreurs || !livreurs.length){ html += `<div class="empty">Aucun livreur pour l'instant.</div>`; }
+  else {
+    livreurs.forEach(l => {
+      const mine = (livraisons||[]).filter(x=>x.livreur_user_id===l.user_id);
+      const done = mine.filter(x=>x.status==='livree').length;
+      html += `
+        <div class="card clickable livreur-card" data-id="${l.user_id}" data-search="${esc(l.nom.toLowerCase())}">
+          <div class="card-row">
+            <div><div class="card-title">${esc(l.nom)}</div><div class="card-sub">📍 ${esc(l.zone)} · ${done} livrées · ${mine.length} au total</div></div>
+            <span class="badge ${l.suspendu?'off':(l.disponible===false?'warn':'ok')}">${l.suspendu?'Suspendu':(l.disponible===false?'Hors ligne':'Actif')}</span>
+          </div>
+        </div>`;
+    });
+  }
+  m.innerHTML = html;
+
+  document.getElementById('lSearch').addEventListener('input', (e) => {
+    const q = e.target.value.trim().toLowerCase();
+    m.querySelectorAll('.livreur-card').forEach(c => { c.style.display = c.getAttribute('data-search').includes(q) ? '' : 'none'; });
+  });
+  m.querySelectorAll('.livreur-card').forEach(card => {
+    card.addEventListener('click', () => {
+      const l = livreurs.find(x => x.user_id === card.getAttribute('data-id'));
+      if(l) renderAccountSheet(l, 'livreur');
+    });
+  });
+}
+
+/* ================= FICHE COMPTE (suspendre / modifier) ================= */
+function renderAccountSheet(profile, role){
+  const overlay = document.createElement('div');
+  overlay.className = 'sheet-overlay';
+  const roleLabel = { vendeur:'🏪 Vendeur', client:'🧑 Client', livreur:'🛵 Livreur' }[role];
+  overlay.innerHTML = `
+    <div class="sheet">
+      <div class="sheet-handle"></div>
+      <div class="sec-lbl">${roleLabel}</div>
+      <div class="detail-row"><span>Nom</span><span>${esc(profile.nom)}</span></div>
+      <div class="detail-row"><span>Zone</span><span>${esc(profile.zone)}</span></div>
+      <div class="detail-row"><span>Statut</span><span>${profile.suspendu ? 'Suspendu' : 'Actif'}</span></div>
+      ${role !== 'client' ? `<button class="btn-primary" id="toggleSuspend" style="margin-top:16px;background:${profile.suspendu?'linear-gradient(135deg,var(--green),#059669)':'linear-gradient(135deg,var(--red),#B91C1C)'};">${profile.suspendu?'Réactiver ce compte':'Suspendre ce compte'}</button>` : ''}
+      <button class="btn-primary" id="sheetClose" style="margin-top:10px;background:var(--panel2);">Fermer</button>
+    </div>`;
+  overlay.addEventListener('click', e => { if(e.target===overlay) overlay.remove(); });
+  document.body.appendChild(overlay);
+  document.getElementById('sheetClose').addEventListener('click', () => overlay.remove());
+  const toggleBtn = document.getElementById('toggleSuspend');
+  if(toggleBtn) toggleBtn.addEventListener('click', async () => {
+    await sb.from('app_profiles').update({ suspendu: !profile.suspendu }).eq('user_id', profile.user_id).eq('role', role);
+    overlay.remove();
+    renderApp();
+  });
+}
+
+/* ================= COMMANDES ================= */
+async function renderCommandesTab(){
+  const m = document.getElementById('main');
+  m.innerHTML = `<div class="empty">Chargement…</div>`;
+  const { data: orders } = await sb.from('app_orders').select('*').order('created_at', { ascending:false });
+
+  let html = `<input class="search-bar" id="oSearch" placeholder="Rechercher par produit, client, facture...">`;
+  if(!orders || !orders.length){ html += `<div class="empty">Aucune commande pour l'instant.</div>`; }
+  else {
+    orders.forEach(o => {
+      html += `
+        <div class="card clickable order-card" data-id="${o.id}" data-search="${esc((o.produit+' '+o.client_nom+' '+(o.facture_num||'')).toLowerCase())}">
+          <div class="card-row">
+            <div><div class="card-title">${esc(o.produit)}</div><div class="card-sub">${esc(o.client_nom)} → ${esc(o.vendeur_nom)} · ${new Date(o.created_at).toLocaleDateString('fr-FR')}</div></div>
+            <span class="badge ${o.status==='nouvelle'?'warn':'ok'}">${money(o.prix)} F</span>
+          </div>
+        </div>`;
+    });
+  }
+  m.innerHTML = html;
+
+  document.getElementById('oSearch').addEventListener('input', (e) => {
+    const q = e.target.value.trim().toLowerCase();
+    m.querySelectorAll('.order-card').forEach(c => { c.style.display = c.getAttribute('data-search').includes(q) ? '' : 'none'; });
+  });
+  m.querySelectorAll('.order-card').forEach(card => {
+    card.addEventListener('click', () => {
+      const o = orders.find(x => x.id === card.getAttribute('data-id'));
+      if(o) renderOrderSheet(o);
+    });
+  });
+}
+
+function renderOrderSheet(o){
+  const overlay = document.createElement('div');
+  overlay.className = 'sheet-overlay';
+  overlay.innerHTML = `
+    <div class="sheet">
+      <div class="sheet-handle"></div>
+      <div class="sec-lbl">Commande</div>
+      <div class="detail-row"><span>Produit</span><span>${esc(o.produit)}</span></div>
+      <div class="detail-row"><span>Client</span><span>${esc(o.client_nom)}</span></div>
+      <div class="detail-row"><span>Vendeur</span><span>${esc(o.vendeur_nom)}</span></div>
+      <div class="detail-row"><span>Facture</span><span>${esc(o.facture_num||'—')}</span></div>
+      <div class="detail-row"><span>Montant</span><span>${money(o.prix)} F</span></div>
+      <div class="field" style="margin-top:14px;"><label>Statut</label>
+        <select id="orderStatusSelect" style="width:100%;padding:11px;border:1.5px solid var(--border);border-radius:10px;background:var(--panel2);color:var(--ink);font-family:inherit;">
+          <option value="nouvelle" ${o.status==='nouvelle'?'selected':''}>Nouvelle</option>
+          <option value="en_cours" ${o.status==='en_cours'?'selected':''}>En cours</option>
+          <option value="terminee" ${o.status==='terminee'?'selected':''}>Terminée</option>
+        </select>
+      </div>
+      <button class="btn-primary" id="orderStatusSave" style="margin-top:12px;">Enregistrer le statut</button>
+      <button class="btn-primary" id="sheetClose" style="margin-top:10px;background:var(--panel2);">Fermer</button>
+    </div>`;
+  overlay.addEventListener('click', e => { if(e.target===overlay) overlay.remove(); });
+  document.body.appendChild(overlay);
+  document.getElementById('sheetClose').addEventListener('click', () => overlay.remove());
+  document.getElementById('orderStatusSave').addEventListener('click', async () => {
+    const val = document.getElementById('orderStatusSelect').value;
+    await sb.from('app_orders').update({ status: val }).eq('id', o.id);
+    overlay.remove();
+    renderApp();
+  });
+}
+
+/* ================= ASSISTANCE ================= */
+async function renderAssistanceTab(){
+  const m = document.getElementById('main');
+  m.innerHTML = `<div class="empty">Chargement…</div>`;
+  const { data: tickets } = await sb.from('app_support').select('*').order('created_at', { ascending:false });
+
+  if(!tickets || !tickets.length){ m.innerHTML = `<div class="empty">Aucun message pour l'instant.</div>`; return; }
+
+  const ouverts = tickets.filter(t => (t.status||'ouvert')==='ouvert');
+  const resolus = tickets.filter(t => t.status==='resolu');
+
+  let html = `<div class="sec-lbl">Ouverts (${ouverts.length})</div>`;
+  ouverts.forEach(t => {
+    html += `
+      <div class="card ticket-card" data-id="${t.id}">
+        <div class="card-title">${esc(t.nom)} · ${esc(t.role)}</div>
+        <div class="card-sub" style="margin:6px 0 10px;">${esc(t.message)}</div>
+        <div style="display:flex;gap:7px;">
+          <button class="btn-small ok mark-resolved" data-id="${t.id}">✅ Marquer résolu</button>
+        </div>
+      </div>`;
+  });
+  if(resolus.length){
+    html += `<div class="sec-lbl" style="margin-top:16px;">Résolus récemment</div>`;
+    resolus.slice(0,5).forEach(t => {
+      html += `<div class="card" style="opacity:.55;"><div class="card-title">${esc(t.nom)}</div><div class="card-sub">${esc(t.message)}</div></div>`;
+    });
+  }
+  m.innerHTML = html;
+
+  m.querySelectorAll('.mark-resolved').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      await sb.from('app_support').update({ status:'resolu' }).eq('id', btn.getAttribute('data-id'));
+      renderAssistanceTab();
+    });
+  });
+}
+
+boot();
+</script>
+</body>
+</html>
