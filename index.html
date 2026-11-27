@@ -26,6 +26,7 @@
   .status-strip{display:flex;align-items:center;gap:7px;margin-top:28px;background:rgba(16,185,129,.08);border:1px solid rgba(16,185,129,.25);padding:7px 14px;border-radius:20px;}
   .status-dot{width:7px;height:7px;border-radius:50%;background:var(--green);animation:pulse 1.6s ease-in-out infinite;}
   @keyframes pulse{0%,100%{opacity:1;}50%{opacity:.35;}}
+  @keyframes fadeUp{from{opacity:0;transform:translateY(4px);}to{opacity:1;transform:translateY(0);}}
   .status-strip span{font-size:10.5px;font-weight:700;color:var(--green);}
 
   .login-form{width:100%;max-width:320px;margin-top:34px;text-align:left;}
@@ -125,10 +126,15 @@ async function boot(){
   renderLogin();
 }
 
+let currentPermissions = [];
+let currentRoleId = null;
 async function checkAdmin(){
-  const { data, error } = await sb.from('app_admins').select('user_id').eq('user_id', currentUserId).maybeSingle();
-  if(error) return false;
-  return !!data;
+  const { data, error } = await sb.from('app_admins').select('user_id, role_id').eq('user_id', currentUserId).maybeSingle();
+  if(error || !data) return false;
+  currentRoleId = data.role_id || 'super_admin';
+  const { data: roleData } = await sb.from('app_admin_roles').select('permissions').eq('id', currentRoleId).maybeSingle();
+  currentPermissions = (roleData && roleData.permissions) || [];
+  return true;
 }
 
 /* ================= LOGIN ================= */
@@ -205,20 +211,104 @@ function renderNav(){
   n.style.display = 'flex';
   const items = [
     ['dashboard','📊','Dashboard'], ['vendeurs','🏪','Vendeurs'], ['clients','🧑','Clients'],
-    ['livreurs','🛵','Livreurs'], ['commandes','📦','Commandes'], ['assistance','💬','Assistance']
-  ];
+    ['livreurs','🛵','Livreurs'], ['commandes','📦','Commandes'], ['assistance','💬','Assistance'], ['moderation','🛡️','Modération'], ['acces','🔑','Accès']
+  ].filter(([id]) => currentPermissions.includes(id));
   n.innerHTML = items.map(([id,icon,label]) => `<div class="bi ${app.tab===id?'on':''}" data-tab="${id}"><span class="bic">${icon}</span>${label}</div>`).join('');
   n.querySelectorAll('.bi').forEach(el => el.addEventListener('click', () => { app.tab = el.getAttribute('data-tab'); renderApp(); }));
 }
 
 function renderApp(){
   renderHeader(); renderNav();
+  if(!currentPermissions.includes(app.tab)) app.tab = currentPermissions[0] || 'dashboard';
   if(app.tab==='dashboard') renderDashboard();
   else if(app.tab==='vendeurs') renderVendeursTab();
   else if(app.tab==='clients') renderClientsTab();
   else if(app.tab==='livreurs') renderLivreursTab();
   else if(app.tab==='commandes') renderCommandesTab();
   else if(app.tab==='assistance') renderAssistanceTab();
+  else if(app.tab==='acces') renderAccesTab();
+  else if(app.tab==='moderation') renderModerationTab();
+}
+
+/* ================= GESTION DES ACCÈS (réservé à Super Administrateur) ================= */
+/* ================= MODÉRATION DE CONTENU (Bazar) ================= */
+async function renderModerationTab(){
+  const m = document.getElementById('main');
+  m.innerHTML = `<div class="empty">Chargement…</div>`;
+
+  const [bazar, catalogue, b2b] = await Promise.all([
+    sb.from('app_bazar').select('*').eq('moderation_status','signale').order('created_at', { ascending:false }),
+    sb.from('app_catalogue').select('*').eq('moderation_status','signale').order('created_at', { ascending:false }),
+    sb.from('app_b2b').select('*').eq('moderation_status','signale').order('created_at', { ascending:false }),
+  ]);
+
+  const items = [
+    ...(bazar.data||[]).map(a => ({ table:'app_bazar', id:a.id, titre:a.titre, source:'🛍️ Bazar', auteur:a.auteur, zone:a.zone, prix:a.prix, photo:a.photo_url })),
+    ...(catalogue.data||[]).map(a => ({ table:'app_catalogue', id:a.id, titre:a.produit, source:'🏪 B2C', auteur:a.vendeur_nom, zone:a.zone, prix:a.prix, photo:a.photo_url })),
+    ...(b2b.data||[]).map(a => ({ table:'app_b2b', id:a.id, titre:a.produit, source:'🏢 B2B', auteur:a.vendeur_nom, zone:a.zone, prix:a.prix_unitaire, photo:null })),
+  ];
+
+  if(!items.length){ m.innerHTML = `<div class="empty">Aucun signalement pour l'instant, tous canaux confondus. Tout se publie immédiatement — la modération n'intervient que sur signalement.</div>`; return; }
+
+  let html = `<div class="sec-lbl">🚩 Signalés par des utilisateurs (${items.length}) — B2C, B2B, Bazar</div>`;
+  items.forEach(a => {
+    html += `
+      <div class="card" data-id="${a.id}" data-table="${a.table}">
+        <div class="card-title">${a.source} · ${esc(a.titre)} ${a.prix>0?`· ${money(a.prix)} F`:'· Don'}</div>
+        <div class="card-sub">${esc(a.auteur)} · ${esc(a.zone)}</div>
+        ${a.photo?`<img src="${a.photo}" style="width:70px;height:70px;border-radius:10px;object-fit:cover;margin-top:8px;">`:''}
+        <div style="display:flex;gap:7px;margin-top:10px;">
+          <button class="btn-small ok mod-approve" data-id="${a.id}" data-table="${a.table}">✅ Approuver</button>
+          <button class="btn-small danger mod-reject" data-id="${a.id}" data-table="${a.table}">❌ Rejeter</button>
+        </div>
+      </div>`;
+  });
+  m.innerHTML = html;
+
+  m.querySelectorAll('.mod-approve').forEach(btn => btn.addEventListener('click', async () => {
+    await sb.from(btn.getAttribute('data-table')).update({ moderation_status:'approuve' }).eq('id', btn.getAttribute('data-id'));
+    renderModerationTab();
+  }));
+  m.querySelectorAll('.mod-reject').forEach(btn => btn.addEventListener('click', async () => {
+    await sb.from(btn.getAttribute('data-table')).update({ moderation_status:'rejete' }).eq('id', btn.getAttribute('data-id'));
+    renderModerationTab();
+  }));
+}
+
+async function renderAccesTab(){
+  const m = document.getElementById('main');
+  m.innerHTML = `<div class="empty">Chargement…</div>`;
+  const { data: admins } = await sb.from('app_admins').select('*');
+  const { data: roles } = await sb.from('app_admin_roles').select('*');
+
+  let html = `
+    <div class="sec-lbl">Ajouter un membre de l'équipe</div>
+    <input id="newAdminEmail" placeholder="Email de la personne (doit déjà avoir un compte Aksina)" class="search-bar">
+    <select id="newAdminRole" style="width:100%;padding:11px 13px;border:1.5px solid var(--border);border-radius:11px;font-size:12.5px;background:var(--panel);color:var(--ink);font-family:inherit;margin-bottom:10px;">
+      ${(roles||[]).map(r => `<option value="${r.id}">${esc(r.nom)}</option>`).join('')}
+    </select>
+    <button class="btn-primary" id="addAdminBtn" style="width:100%;background:linear-gradient(135deg,var(--orange),var(--orange2));border:none;color:#fff;padding:12px;border-radius:11px;font-weight:800;cursor:pointer;">Ajouter</button>
+    <div id="addAdminErr" style="font-size:11px;color:var(--red);margin-top:8px;"></div>
+    <div class="sec-lbl" style="margin-top:20px;">Équipe actuelle</div>`;
+
+  (admins||[]).forEach(a => {
+    const role = (roles||[]).find(r => r.id === a.role_id);
+    html += `<div class="card"><div class="card-title">${esc(a.email||a.user_id)}</div><div class="card-sub">${esc(role?role.nom:a.role_id)} · ${(role?role.permissions:[]).join(', ')}</div></div>`;
+  });
+  m.innerHTML = html;
+
+  document.getElementById('addAdminBtn').addEventListener('click', async () => {
+    const email = document.getElementById('newAdminEmail').value.trim();
+    const roleId = document.getElementById('newAdminRole').value;
+    const err = document.getElementById('addAdminErr');
+    if(!email){ err.textContent = 'Entrez un email.'; return; }
+    // Retrouve le vrai compte Aksina existant via son email
+    const { data: userData, error: userErr } = await sb.rpc('get_user_id_by_email', { p_email: email }).single();
+    if(userErr || !userData){ err.textContent = "Aucun compte Aksina trouvé avec cet email. La personne doit d'abord s'inscrire sur l'application."; return; }
+    const { error } = await sb.from('app_admins').insert({ user_id: userData, email, role_id: roleId });
+    if(error){ err.textContent = "Échec de l'ajout — cette personne a peut-être déjà accès."; return; }
+    renderAccesTab();
+  });
 }
 
 /* ================= DASHBOARD ================= */
@@ -228,7 +318,7 @@ async function renderDashboard(){
 
   const [profiles, orders, sol, support, livraisons] = await Promise.all([
     sb.from('app_profiles').select('role'),
-    sb.from('app_orders').select('prix'),
+    sb.from('app_orders').select('prix, governance_circuit'),
     sb.from('app_solicitations').select('status'),
     sb.from('app_support').select('status'),
     sb.from('app_livraisons').select('status'),
@@ -238,10 +328,17 @@ async function renderDashboard(){
   const nbVendeurs = roles.filter(r=>r==='vendeur').length;
   const nbClients = roles.filter(r=>r==='client').length;
   const nbLivreurs = roles.filter(r=>r==='livreur').length;
-  const ca = (orders.data||[]).reduce((s,o)=>s+Number(o.prix||0),0);
+  const allOrders = orders.data||[];
+  const ca = allOrders.reduce((s,o)=>s+Number(o.prix||0),0);
   const demandesEnAttente = (sol.data||[]).filter(s=>s.status==='en_attente').length;
   const ticketsOuverts = (support.data||[]).filter(s=>(s.status||'ouvert')==='ouvert').length;
   const livraisonsEnCours = (livraisons.data||[]).filter(l=>l.status!=='livree').length;
+
+  const TAUX_COMMISSION = 0.07; // 7% B2C — même règle validée dès le départ pour le Groupe
+  const caCircuitAlpha = allOrders.filter(o=>o.governance_circuit).reduce((s,o)=>s+Number(o.prix||0),0);
+  const caCircuitBeta = ca - caCircuitAlpha;
+  const commissionAlpha = caCircuitAlpha * TAUX_COMMISSION;
+  const commissionBeta = caCircuitBeta * TAUX_COMMISSION;
 
   m.innerHTML = `
     <div class="sec-lbl">Vue d'ensemble — Aksina One</div>
@@ -251,13 +348,62 @@ async function renderDashboard(){
       <div class="kpi"><div class="kv">${nbLivreurs}</div><div class="kl">Livreurs</div></div>
       <div class="kpi"><div class="kv">${money(ca)} F</div><div class="kl">Chiffre d'affaires total</div></div>
     </div>
+    <div class="sec-lbl" style="margin-top:16px;">Gouvernance financière interne — circuits séparés</div>
+    <div class="kpi-grid">
+      <div class="kpi"><div class="kv">${money(commissionAlpha)} F</div><div class="kl">Circuit Alpha (sur ${money(caCircuitAlpha)} F de ventes)</div></div>
+      <div class="kpi"><div class="kv">${money(commissionBeta)} F</div><div class="kl">Circuit Beta (sur ${money(caCircuitBeta)} F de ventes)</div></div>
+    </div>
     <div class="sec-lbl" style="margin-top:16px;">Alertes</div>
     <div class="kpi-grid">
       <div class="kpi ${demandesEnAttente>0?'warn':''}"><div class="kv">${demandesEnAttente}</div><div class="kl">Demandes non résolues</div></div>
       <div class="kpi ${ticketsOuverts>0?'warn':''}"><div class="kv">${ticketsOuverts}</div><div class="kl">Tickets assistance ouverts</div></div>
       <div class="kpi"><div class="kv">${livraisonsEnCours}</div><div class="kl">Livraisons en cours</div></div>
-      <div class="kpi"><div class="kv">${(orders.data||[]).length}</div><div class="kl">Commandes totales</div></div>
+      <div class="kpi"><div class="kv">${allOrders.length}</div><div class="kl">Commandes totales</div></div>
+    </div>
+    <div class="sec-lbl" style="margin-top:16px;">🔴 Activité en direct</div>
+    <div style="background:var(--panel);border:1px solid var(--border);border-radius:13px;padding:0;overflow:hidden;height:180px;position:relative;">
+      <div id="liveTicker" style="position:absolute;inset:0;overflow-y:auto;padding:10px 15px;"></div>
     </div>`;
+
+  startLiveActivityFeed();
+}
+
+let liveEvents = [];
+function pushLiveEvent(icon, text){
+  liveEvents.unshift({ icon, text, time: new Date() });
+  liveEvents = liveEvents.slice(0, 25);
+  renderLiveTicker();
+}
+function renderLiveTicker(){
+  const el = document.getElementById('liveTicker');
+  if(!el) return;
+  if(!liveEvents.length){ el.innerHTML = `<div style="color:var(--muted);font-size:11.5px;padding:10px 0;">En attente de la prochaine activité…</div>`; return; }
+  el.innerHTML = liveEvents.map((e,i) => `
+    <div style="display:flex;align-items:center;gap:9px;padding:8px 0;${i>0?'border-top:1px solid var(--border);':''}animation:fadeUp .4s ease;">
+      <span style="font-size:16px;">${e.icon}</span>
+      <div style="flex:1;font-size:11.5px;">${e.text}</div>
+      <div style="font-size:9.5px;color:var(--muted);">${e.time.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})}</div>
+    </div>`).join('');
+}
+let liveChannelStarted = false;
+function startLiveActivityFeed(){
+  renderLiveTicker();
+  if(liveChannelStarted) return;
+  liveChannelStarted = true;
+  sb.channel('lepp-fepp-activity')
+    .on('postgres_changes', { event:'INSERT', schema:'public', table:'app_profiles' }, (payload) => {
+      pushLiveEvent('🆕', `Nouveau ${payload.new.role} — ${payload.new.nom}`);
+    })
+    .on('postgres_changes', { event:'INSERT', schema:'public', table:'app_orders' }, (payload) => {
+      pushLiveEvent('🛒', `Nouvelle commande — ${payload.new.produit} (${money(payload.new.prix)} F)`);
+    })
+    .on('postgres_changes', { event:'INSERT', schema:'public', table:'app_support' }, (payload) => {
+      pushLiveEvent('💬', `Nouveau ticket assistance — ${payload.new.nom}`);
+    })
+    .on('postgres_changes', { event:'UPDATE', schema:'public', table:'app_livraisons', filter:'status=eq.livree' }, (payload) => {
+      pushLiveEvent('✅', `Livraison terminée — ${payload.new.produit}`);
+    })
+    .subscribe();
 }
 
 /* ================= VENDEURS ================= */
@@ -430,6 +576,7 @@ async function renderCommandesTab(){
 function renderOrderSheet(o){
   const overlay = document.createElement('div');
   overlay.className = 'sheet-overlay';
+  const dejaRembourse = o.refund_status === 'rembourse';
   overlay.innerHTML = `
     <div class="sheet">
       <div class="sheet-handle"></div>
@@ -439,6 +586,7 @@ function renderOrderSheet(o){
       <div class="detail-row"><span>Vendeur</span><span>${esc(o.vendeur_nom)}</span></div>
       <div class="detail-row"><span>Facture</span><span>${esc(o.facture_num||'—')}</span></div>
       <div class="detail-row"><span>Montant</span><span>${money(o.prix)} F</span></div>
+      ${dejaRembourse ? `<div class="detail-row"><span>Remboursement</span><span style="color:var(--red);">Remboursé — ${esc(o.refund_reason||'')}</span></div>` : ''}
       <div class="field" style="margin-top:14px;"><label>Statut</label>
         <select id="orderStatusSelect" style="width:100%;padding:11px;border:1.5px solid var(--border);border-radius:10px;background:var(--panel2);color:var(--ink);font-family:inherit;">
           <option value="nouvelle" ${o.status==='nouvelle'?'selected':''}>Nouvelle</option>
@@ -447,6 +595,12 @@ function renderOrderSheet(o){
         </select>
       </div>
       <button class="btn-primary" id="orderStatusSave" style="margin-top:12px;">Enregistrer le statut</button>
+      ${!dejaRembourse ? `
+        <div class="field" style="margin-top:14px;"><label>Motif du remboursement</label>
+          <input id="refundReason" placeholder="Ex. produit non livré, litige..." style="width:100%;padding:11px;border:1.5px solid var(--border);border-radius:10px;background:var(--panel2);color:var(--ink);font-family:inherit;">
+        </div>
+        <button class="btn-primary" id="refundBtn" style="margin-top:8px;background:linear-gradient(135deg,var(--red),#B91C1C);">💸 Marquer comme remboursé</button>
+      ` : ''}
       <button class="btn-primary" id="sheetClose" style="margin-top:10px;background:var(--panel2);">Fermer</button>
     </div>`;
   overlay.addEventListener('click', e => { if(e.target===overlay) overlay.remove(); });
@@ -455,6 +609,15 @@ function renderOrderSheet(o){
   document.getElementById('orderStatusSave').addEventListener('click', async () => {
     const val = document.getElementById('orderStatusSelect').value;
     await sb.from('app_orders').update({ status: val }).eq('id', o.id);
+    overlay.remove();
+    renderApp();
+  });
+  const refundBtn = document.getElementById('refundBtn');
+  if(refundBtn) refundBtn.addEventListener('click', async () => {
+    const raison = document.getElementById('refundReason').value.trim();
+    if(!raison){ alert('Indiquez un motif avant de valider le remboursement.'); return; }
+    // Le circuit de gouvernance (governance_circuit) n'est jamais modifié ici — il reste celui figé à l'achat
+    await sb.from('app_orders').update({ refund_status:'rembourse', refund_reason:raison, refunded_at:new Date().toISOString() }).eq('id', o.id);
     overlay.remove();
     renderApp();
   });
