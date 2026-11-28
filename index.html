@@ -114,6 +114,7 @@ function uid(){ return Math.random().toString(36).slice(2,9); }
 
 /* ================= BOOT ================= */
 async function boot(){
+  sb.auth.onAuthStateChange((event) => { if(event === 'PASSWORD_RECOVERY') setTimeout(renderNewPassword, 60); });
   const { data } = await sb.auth.getSession();
   if(data && data.session){
     currentUserId = data.session.user.id;
@@ -154,6 +155,7 @@ function renderLogin(){
         <div class="field"><label>Mot de passe</label><input id="loginPassword" type="password"></div>
         <div id="authErr"></div>
         <button class="btn-primary" id="loginBtn">Se connecter</button>
+        <button id="forgotLink" type="button" style="width:100%;background:none;border:none;color:var(--orange);font-size:12.5px;font-weight:700;margin-top:14px;cursor:pointer;text-decoration:underline;">Mot de passe oublié ?</button>
       </div>
     </div>`;
   document.getElementById('loginBtn').addEventListener('click', async () => {
@@ -170,6 +172,78 @@ function renderLogin(){
     if(!isAdmin){ renderAccessDenied(); return; }
     renderApp();
   });
+  document.getElementById('forgotLink').addEventListener('click', renderForgotPassword);
+}
+
+function renderForgotPassword(){
+  const m = document.getElementById('main');
+  m.innerHTML = `
+    <div class="splash">
+      <div class="splash-mark">🔑</div>
+      <div class="splash-title" style="font-size:22px;">Mot de passe oublié</div>
+      <div class="splash-tag">Entrez l'email de votre compte. Vous recevrez un lien pour choisir un nouveau mot de passe.</div>
+      <div class="login-form">
+        <div class="field"><label>Email</label><input id="forgotEmail" type="email" placeholder="vous@aksina.sn"></div>
+        <div id="authErr"></div>
+        <button class="btn-primary" id="forgotSend">Envoyer le lien</button>
+        <button id="forgotBack" type="button" style="width:100%;background:none;border:none;color:var(--muted);font-size:12.5px;margin-top:14px;cursor:pointer;">← Retour</button>
+      </div>
+    </div>`;
+  document.getElementById('forgotBack').addEventListener('click', renderLogin);
+  document.getElementById('forgotSend').addEventListener('click', async () => {
+    const email = document.getElementById('forgotEmail').value.trim();
+    const err = document.getElementById('authErr');
+    if(!email){ err.style.color = 'var(--red)'; err.textContent = 'Entrez votre email.'; return; }
+    err.style.color = 'var(--muted)'; err.textContent = 'Envoi…';
+    const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin });
+    if(error){ err.style.color = 'var(--red)'; err.textContent = "L'envoi a échoué. Demandez à un Super Administrateur de réinitialiser votre accès."; console.error(error); return; }
+    err.style.color = 'var(--green)'; err.textContent = "📧 Si ce compte existe, un lien vient d'être envoyé. Vérifiez aussi les courriers indésirables.";
+  });
+}
+
+function renderNewPassword(){
+  document.getElementById('hdr').innerHTML = '';
+  document.getElementById('bnav').style.display = 'none';
+  const m = document.getElementById('main');
+  m.style.padding = '0';
+  m.innerHTML = `
+    <div class="splash">
+      <div class="splash-mark">🔑</div>
+      <div class="splash-title" style="font-size:22px;">Nouveau mot de passe</div>
+      <div class="login-form">
+        <div class="field"><label>Nouveau mot de passe</label><input id="npw1" type="password" placeholder="6 caractères minimum"></div>
+        <div class="field"><label>Confirmez-le</label><input id="npw2" type="password"></div>
+        <div id="npwStatus" style="font-size:11.5px;color:var(--red);margin:-6px 0 10px;min-height:14px;"></div>
+        <button class="btn-primary" id="npwSave">Enregistrer</button>
+      </div>
+    </div>`;
+  document.getElementById('npwSave').addEventListener('click', async () => {
+    const a = document.getElementById('npw1').value, b = document.getElementById('npw2').value;
+    const st = document.getElementById('npwStatus');
+    if(a.length < 6){ st.textContent = '6 caractères minimum.'; return; }
+    if(a !== b){ st.textContent = 'Les deux mots de passe ne correspondent pas.'; return; }
+    const { error } = await sb.auth.updateUser({ password: a });
+    if(error){ st.textContent = 'Échec : ' + error.message; return; }
+    st.style.color = 'var(--green)'; st.textContent = '✅ Mot de passe changé.';
+    const { data } = await sb.auth.getSession();
+    if(data && data.session){ currentUserId = data.session.user.id; currentUserEmail = data.session.user.email; }
+    setTimeout(async () => { history.replaceState(null, '', location.pathname); (await checkAdmin()) ? renderApp() : renderAccessDenied(); }, 900);
+  });
+}
+
+/* ================= RÉINITIALISATION DE MOT DE PASSE PAR L'ÉQUIPE ================= */
+function motDePasseTemporaire(){
+  const c = 'abcdefghjkmnpqrstuvwxyz23456789'; let s = '';
+  for(let i=0;i<8;i++) s += c[Math.floor(Math.random()*c.length)];
+  return 'Ak-' + s;
+}
+async function reinitialiserMotDePasse(userId, identifiant){
+  const pwd = prompt('Mot de passe temporaire à donner à la personne (6 caractères minimum) :', motDePasseTemporaire());
+  if(!pwd) return false;
+  const { error } = await sb.rpc('admin_reset_password', { p_user: userId || null, p_identifiant: identifiant || null, p_password: pwd });
+  if(error){ alert('Échec : ' + error.message); return false; }
+  alert('✅ Mot de passe réinitialisé.\n\nCommuniquez-le à la personne :\n' + pwd + '\n\nElle pourra le changer ensuite dans son profil.');
+  return true;
 }
 
 function renderAccessDenied(){
@@ -527,11 +601,13 @@ function renderAccountSheet(profile, role){
       <div class="detail-row"><span>Zone</span><span>${esc(profile.zone)}</span></div>
       <div class="detail-row"><span>Statut</span><span>${profile.suspendu ? 'Suspendu' : 'Actif'}</span></div>
       ${role !== 'client' ? `<button class="btn-primary" id="toggleSuspend" style="margin-top:16px;background:${profile.suspendu?'linear-gradient(135deg,var(--green),#059669)':'linear-gradient(135deg,var(--red),#B91C1C)'};">${profile.suspendu?'Réactiver ce compte':'Suspendre ce compte'}</button>` : ''}
+      <button class="btn-primary" id="resetPwdBtn" style="margin-top:10px;background:var(--panel2);">🔑 Réinitialiser le mot de passe</button>
       <button class="btn-primary" id="sheetClose" style="margin-top:10px;background:var(--panel2);">Fermer</button>
     </div>`;
   overlay.addEventListener('click', e => { if(e.target===overlay) overlay.remove(); });
   document.body.appendChild(overlay);
   document.getElementById('sheetClose').addEventListener('click', () => overlay.remove());
+  document.getElementById('resetPwdBtn').addEventListener('click', () => reinitialiserMotDePasse(profile.user_id, null));
   const toggleBtn = document.getElementById('toggleSuspend');
   if(toggleBtn) toggleBtn.addEventListener('click', async () => {
     await sb.from('app_profiles').update({ suspendu: !profile.suspendu }).eq('user_id', profile.user_id).eq('role', role);
@@ -628,13 +704,22 @@ async function renderAssistanceTab(){
   const m = document.getElementById('main');
   m.innerHTML = `<div class="empty">Chargement…</div>`;
   const { data: tickets } = await sb.from('app_support').select('*').order('created_at', { ascending:false });
+  const { data: demandesReset } = await sb.from('app_reset_requests').select('*').eq('traite', false).order('created_at', { ascending:false });
+  const demandes = demandesReset || [];
 
-  if(!tickets || !tickets.length){ m.innerHTML = `<div class="empty">Aucun message pour l'instant.</div>`; return; }
+  if((!tickets || !tickets.length) && !demandes.length){ m.innerHTML = `<div class="empty">Aucun message pour l'instant.</div>`; return; }
 
-  const ouverts = tickets.filter(t => (t.status||'ouvert')==='ouvert');
-  const resolus = tickets.filter(t => t.status==='resolu');
+  const ouverts = (tickets||[]).filter(t => (t.status||'ouvert')==='ouvert');
+  const resolus = (tickets||[]).filter(t => t.status==='resolu');
 
-  let html = `<div class="sec-lbl">Ouverts (${ouverts.length})</div>`;
+  let html = '';
+  if(demandes.length){
+    html += `<div class="sec-lbl">🔑 Mots de passe oubliés (${demandes.length})</div>`;
+    demandes.forEach(d => {
+      html += `<div class="card"><div class="card-title">${esc(d.identifiant)}</div><div class="card-sub" style="margin:4px 0 10px;">Demandé le ${new Date(d.created_at).toLocaleString('fr-FR')}</div><div style="display:flex;gap:7px;"><button class="btn-small ok reset-req" data-id="${d.id}" data-ident="${esc(d.identifiant)}">🔑 Définir un mot de passe temporaire</button><button class="btn-small ignore-req" data-id="${d.id}">Ignorer</button></div></div>`;
+    });
+  }
+  html += `<div class="sec-lbl"${demandes.length?' style="margin-top:16px;"':''}>Ouverts (${ouverts.length})</div>`;
   ouverts.forEach(t => {
     html += `
       <div class="card ticket-card" data-id="${t.id}">
@@ -653,6 +738,13 @@ async function renderAssistanceTab(){
   }
   m.innerHTML = html;
 
+  m.querySelectorAll('.reset-req').forEach(btn => btn.addEventListener('click', async () => {
+    const ok = await reinitialiserMotDePasse(null, btn.getAttribute('data-ident'));
+    if(ok){ await sb.from('app_reset_requests').update({ traite:true }).eq('id', btn.getAttribute('data-id')); renderAssistanceTab(); }
+  }));
+  m.querySelectorAll('.ignore-req').forEach(btn => btn.addEventListener('click', async () => {
+    await sb.from('app_reset_requests').update({ traite:true }).eq('id', btn.getAttribute('data-id')); renderAssistanceTab();
+  }));
   m.querySelectorAll('.mark-resolved').forEach(btn => {
     btn.addEventListener('click', async () => {
       await sb.from('app_support').update({ status:'resolu' }).eq('id', btn.getAttribute('data-id'));
